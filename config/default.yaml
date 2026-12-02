@@ -1,0 +1,171 @@
+app:
+  name: smart-search-agent
+  env: local
+  host: 0.0.0.0
+  port: 8080
+  top_k: 5
+  max_top_k: 10
+  request_timeout_seconds: 12.0
+  query_min_chars: 2
+  query_max_chars: 500
+  log_level: INFO
+  api_token: null
+  cors_origins: ["*"]
+
+# 搜索源：新增供应商只需实现 search() 并在本文件注册，不改编排层。
+providers:
+  tavily:
+    enabled: true
+    weight: 1.0
+    timeout_seconds: 2.0
+    top_k: 10
+    base_url: https://api.tavily.com
+    api_key_env: TAVILY_API_KEY
+    auto_enable_with_key: true
+    source_type: web
+  duckduckgo:
+    enabled: false          # 无官方 API，默认关闭；开启前请自评合规与稳定性
+    weight: 0.7
+    timeout_seconds: 2.5
+    top_k: 10
+    base_url: https://html.duckduckgo.com
+    source_type: web
+  local_corpus:
+    enabled: true           # 内置语料源：无任何密钥也能跑通全链路（离线演示/评测基线）
+    weight: 0.9
+    timeout_seconds: 1.0
+    top_k: 20
+    source_type: corpus
+    options:
+      corpus_dir: data/corpus
+
+ranking:
+  coarse_top_n: 20
+  rerank_top_n: 15
+  retrieve_top_n: 40
+  rrf_k: 60
+  mmr_lambda: 0.70
+  max_per_domain: 2
+  min_final_score: 0.25
+  min_source_types: 2
+  coarse_weights: {bm25: 0.45, vector: 0.35, source: 0.20}
+  weights:
+    compare: {relevance: 0.40, density: 0.20, credibility: 0.25, recency: 0.15}
+    latest:  {relevance: 0.35, density: 0.15, credibility: 0.20, recency: 0.30}
+    howto:   {relevance: 0.45, density: 0.25, credibility: 0.20, recency: 0.10}
+    fact:    {relevance: 0.45, density: 0.20, credibility: 0.25, recency: 0.10}
+    recommend: {relevance: 0.40, density: 0.25, credibility: 0.20, recency: 0.15}
+    navigate: {relevance: 0.55, density: 0.10, credibility: 0.25, recency: 0.10}
+  unified_weights: {sem: 0.35, kw: 0.20, auth: 0.15, rec: 0.15, qual: 0.10, div: 0.05}
+  half_life_days: {latest: 7, fact: 180, compare: 365, howto: 730, recommend: 365, navigate: 1095}
+  penalties: {spam: 0.25, stale: 0.15, paywall: 0.20, duplicate: 0.30, offtopic: 0.30}
+
+fetch:
+  enabled: true
+  max_concurrency: 16
+  per_domain_concurrency: 2
+  timeout_seconds: 5.0
+  connect_timeout_seconds: 2.0
+  max_body_bytes: 2097152
+  max_content_chars: 12000
+  rerank_content_chars: 1500
+  min_content_chars: 100
+  low_quality_chars: 300
+  min_paragraphs: 3
+  max_link_density: 0.40
+  user_agent: "SmartSearchBot/1.0 (+https://example.com/contact)"
+  respect_robots: true
+
+dedup:
+  simhash_hamming_threshold: 3
+  semantic_similarity_threshold: 0.95
+  semantic_prefix_chars: 1000
+  tracking_params: [utm_source, utm_medium, utm_campaign, utm_term, utm_content, fbclid, gclid, spm, from, ref, share_token]
+
+summary:
+  enabled: true
+  max_chars: 220
+  citation_overlap_threshold: 0.35
+  evidence_chars: 900
+  min_sentences: 1
+
+llm:
+  provider: deepseek
+  base_url: https://api.deepseek.com
+  model: deepseek-chat
+  cheap_model: deepseek-chat
+  api_key_env: DEEPSEEK_API_KEY
+  timeout_seconds: 25.0
+  temperature: 0.0
+  max_retries: 2
+  allow_heuristic_fallback: true
+
+embedding:
+  base_url: null
+  model: BAAI/bge-m3
+  api_key_env: EMBEDDING_API_KEY
+  dim: 1024
+  timeout_seconds: 8.0
+  allow_hashing_fallback: true
+
+storage:
+  driver: sqlite            # sqlite | postgres | none
+  sqlite_path: data/smart_search.db
+  database_url: null
+  keep_runs_in_memory: 200
+
+cache:
+  driver: memory            # memory | redis
+  redis_url: null
+  query_ttl_seconds: 900
+  intent_ttl_seconds: 86400
+  page_ttl_seconds: 21600
+  ttl_jitter_ratio: 0.1
+
+rate_limit:
+  enabled: true
+  per_minute: 20
+  burst: 5
+  debug_per_minute: 60
+
+# 权威度分档（方案 4.10）：按域名后缀与站点名单维护，运营可直接改本段。
+authority:
+  tiers:
+    A: 0.92     # 政府、法院、官方文档、标准组织
+    B: 0.80     # 学术、头部媒体、知名开源项目
+    C: 0.55     # 垂直社区、个人博客
+    D: 0.20     # 内容农场、聚合站、无署名转载
+  suffix_rules:
+    - [".gov.cn", A]
+    - [".gov", A]
+    - [".edu.cn", B]
+    - [".edu", B]
+    - [".org", B]
+    - [".ac.cn", B]
+    - [".mil", A]
+  domain_rules:
+    # A 档
+    "docs.python.org": A
+    "langchain-ai.github.io": A
+    "docs.langchain.com": A
+    "microsoft.github.io": A
+    "arxiv.org": B
+    "github.com": B
+    "openai.com": B
+    "deepseek.com": B
+    "36kr.com": B
+    "infoq.cn": B
+    "jiqizhixin.com": B
+    "sspai.com": B
+    "zhihu.com": C
+    "juejin.cn": C
+    "csdn.net": C
+    "cnblogs.com": C
+    "segmentfault.com": C
+    "sohu.com": D
+    "163.com": D
+    "toutiao.com": D
+    "baijiahao.baidu.com": D
+    "zhidao.baidu.com": D
+  official_path_keywords: ["/docs/", "/documentation/", "/reference/", "/api/", "/manual/"]
+  blocklist: ["content-farm.example.com"]

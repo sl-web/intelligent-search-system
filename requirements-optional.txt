@@ -1,0 +1,4 @@
+# 生产可选依赖（按需安装）
+asyncpg>=0.29            # PostgreSQL + pgvector 落库
+redis>=5.0               # 分布式缓存与限流
+trafilatura>=1.9         # 更强的正文抽取

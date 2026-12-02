@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+.env
+*.log
+.DS_Store
+.workbuddy/

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能搜索 Agent · 多路召回与两阶段重排</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">S</span>
+        <span class="brand-text">
+          <strong>智能搜索 Agent</strong>
+          <small>多路召回 · 两阶段重排 · 引用可核验</small>
+        </span>
+      </a>
+      <div class="runtime" id="runtime" title="运行时状态">
+        <span class="dot" id="runtime-dot"></span>
+        <span id="runtime-text">连接中…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <h1>说出你的意图，而不是关键词</h1>
+      <p class="sub">
+        系统完成意图解析 → 查询规划 → 多路召回 → 正文抽取 → 两阶段重排 → 多样性选择 → 摘要合成，
+        每条结果都带来源、时间与命中理由。
+      </p>
+
+      <form class="search" id="search-form" autocomplete="off">
+        <div class="search-input-wrap">
+          <svg viewBox="0 0 24 24" class="search-icon" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+          </svg>
+          <input
+            id="query"
+            name="query"
+            type="text"
+            placeholder="例如：LangGraph 和 AutoGen 做多智能体，哪个更适合生产环境"
+            maxlength="500"
+            aria-label="搜索意图"
+          />
+          <button type="submit" class="btn-primary" id="submit-btn">搜索</button>
+        </div>
+
+        <div class="controls">
+          <div class="seg" role="group" aria-label="结果模式">
+            <button type="button" class="seg-btn active" data-mode="list">结果列表</button>
+            <button type="button" class="seg-btn" data-mode="answer">带引用摘要</button>
+          </div>
+          <label class="field">
+            <span>条数</span>
+            <select id="top-k">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="8">8</option>
+              <option value="10">10</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>时间</span>
+            <select id="time-range">
+              <option value="">不限</option>
+              <option value="day">一天内</option>
+              <option value="week">一周内</option>
+              <option value="month">一月内</option>
+              <option value="year">一年内</option>
+            </select>
+          </label>
+          <label class="field checkbox">
+            <input type="checkbox" id="debug" />
+            <span>调试信息</span>
+          </label>
+        </div>
+      </form>
+
+      <div class="examples" id="examples">
+        <span class="examples-label">试试</span>
+        <button type="button" class="chip" data-q="LangGraph 和 AutoGen 做多智能体，哪个更适合生产环境">框架选型对比</button>
+        <button type="button" class="chip" data-q="国内 AI 搜索产品最近有哪些新功能">竞品功能调研</button>
+        <button type="button" class="chip" data-q="成都对小微企业社保补贴的最新政策">政策原文查找</button>
+        <button type="button" class="chip" data-q="想系统学习 RAG 的混合检索，有哪些高质量资料">学习资料推荐</button>
+        <button type="button" class="chip" data-q="某公司是否已经完成 C 轮融资">事实核查</button>
+      </div>
+    </section>
+
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <section id="answer-card" class="card answer hidden" aria-live="polite">
+      <div class="card-head">
+        <h2>简要回答</h2>
+        <div class="answer-meta">
+          <span class="tag" id="answer-confidence">置信度 —</span>
+          <button type="button" class="link-btn" id="copy-answer">复制</button>
+        </div>
+      </div>
+      <div class="answer-body" id="answer-text"></div>
+      <ul class="citations" id="answer-citations"></ul>
+      <ul class="caveats" id="answer-caveats"></ul>
+    </section>
+
+    <section class="results-head hidden" id="results-head">
+      <div class="results-title">
+        <h2 id="results-count">结果</h2>
+        <span class="latency" id="latency"></span>
+      </div>
+      <div class="intent-strip" id="intent-strip"></div>
+    </section>
+
+    <section id="results" class="results" aria-live="polite"></section>
+
+    <section id="debug-panel" class="debug hidden">
+      <div class="debug-head">
+        <h2>链路调试</h2>
+        <span class="debug-hint">仅 debug=true 时返回</span>
+      </div>
+      <div class="debug-grid">
+        <div class="debug-block">
+          <h3>阶段耗时</h3>
+          <div id="stage-timeline" class="timeline"></div>
+        </div>
+        <div class="debug-block">
+          <h3>候选漏斗</h3>
+          <div id="funnel" class="funnel"></div>
+        </div>
+        <div class="debug-block wide">
+          <h3>查询计划</h3>
+          <table class="plan-table">
+            <thead><tr><th>#</th><th>检索式</th><th>目的</th><th>权重</th></tr></thead>
+            <tbody id="plan-body"></tbody>
+          </table>
+        </div>
+        <div class="debug-block wide">
+          <h3>运行信息</h3>
+          <div id="debug-meta" class="meta-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>内置演示语料模式下，来源域名为 <code>demo-*.local</code>，用于走通全链路；配置搜索 API Key 后可切换为真实来源。</span>
+      <span id="foot-version"></span>
+    </footer>
+  </main>
+
+  <template id="result-template">
+    <article class="card result">
+      <div class="result-rank"></div>
+      <div class="result-main">
+        <div class="result-top">
+          <a class="result-title" target="_blank" rel="noopener noreferrer nofollow"></a>
+          <span class="tier-badge"></span>
+        </div>
+        <div class="result-meta"></div>
+        <p class="result-snippet"></p>
+        <div class="result-reason"></div>
+        <div class="result-scores"></div>
+      </div>
+      <div class="result-actions">
+        <button type="button" class="icon-btn" data-action="copy" title="复制摘录">⧉</button>
+        <button type="button" class="icon-btn" data-action="upvote" title="有用">↑</button>
+        <button type="button" class="icon-btn" data-action="downvote" title="没用">↓</button>
+      </div>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
